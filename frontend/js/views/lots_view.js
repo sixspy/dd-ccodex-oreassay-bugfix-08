@@ -23,6 +23,11 @@ window.OALots = {
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
       if (s === "rejected" || s === "voided") return "row-bad";
       return "";
+    },
+    lockClass(row) {
+      if ((row.moisture_lock_state || "").indexOf("已锁") === 0) return "row-ok";
+      if (row.moisture_lock_state === "无名锁待补") return "row-bad";
+      return "row-warn";
     }
   },
   template: `
@@ -35,10 +40,10 @@ window.OALots = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>mine_name</th><th>ore_kind</th><th>gross_tonnes</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>mine_name</th><th>ore_kind</th><th>gross_tonnes</th><th>status</th><th>扣湿锁</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.mine_name }}</td><td>{{ row.ore_kind }}</td><td>{{ row.gross_tonnes }}</td><td>{{ row.status }}</td>
+            <td>{{ row.code }}</td><td>{{ row.mine_name }}</td><td>{{ row.ore_kind }}</td><td>{{ row.gross_tonnes }}</td><td>{{ row.status }}</td><td :class="lockClass(row)">{{ row.moisture_lock_state }}</td>
           </tr>
         </tbody>
       </table>

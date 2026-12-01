@@ -37,7 +37,25 @@ def list_lots(
             q += " AND l.status=?"
             args.append(status)
         q += " ORDER BY l.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        rows = rows_to_list(conn.execute(q, args).fetchall())
+        for r in rows:
+            named = conn.execute(
+                "SELECT locked_by FROM moisture_cuts WHERE lot_id=? AND status='locked' "
+                "AND TRIM(COALESCE(locked_by,''))<>'' ORDER BY id DESC LIMIT 1",
+                (r["id"],),
+            ).fetchone()
+            nameless = conn.execute(
+                "SELECT COUNT(*) c FROM moisture_cuts WHERE lot_id=? AND status='locked' "
+                "AND TRIM(COALESCE(locked_by,''))=''",
+                (r["id"],),
+            ).fetchone()["c"]
+            if named:
+                r["moisture_lock_state"] = f"已锁·{named['locked_by']}"
+            elif nameless:
+                r["moisture_lock_state"] = "无名锁待补"
+            else:
+                r["moisture_lock_state"] = "未锁"
+        return rows
 
 
 @router.get("/{lot_id}")

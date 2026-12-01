@@ -25,7 +25,14 @@ def dashboard(user=Depends(current_user)):
         official_certs = c(
             "SELECT COUNT(*) FROM grade_certs WHERE cert_kind='official' AND status='active'"
         )
-        moisture_locked = c("SELECT COUNT(*) FROM moisture_cuts WHERE status='locked'")
+        moisture_locked = c(
+            "SELECT COUNT(*) FROM moisture_cuts WHERE status='locked' "
+            "AND TRIM(COALESCE(locked_by,''))<>''"
+        )
+        moisture_locked_nameless = c(
+            "SELECT COUNT(*) FROM moisture_cuts WHERE status='locked' "
+            "AND TRIM(COALESCE(locked_by,''))=''"
+        )
         settle_posted = c("SELECT COUNT(*) FROM settle_tonnes WHERE status='posted'")
         ship_released = c("SELECT COUNT(*) FROM ship_releases WHERE status='released'")
         pending_assay = c("SELECT COUNT(*) FROM assay_runs WHERE status='running'")
@@ -42,6 +49,7 @@ def dashboard(user=Depends(current_user)):
             "samples_draft": samples_draft,
             "official_grade_certs": official_certs,
             "moisture_locked": moisture_locked,
+            "moisture_locked_nameless": moisture_locked_nameless,
             "settle_posted": settle_posted,
             "ship_released": ship_released,
             "assay_running": pending_assay,

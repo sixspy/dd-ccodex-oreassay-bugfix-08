@@ -35,18 +35,40 @@ def _holder(conn, resource_key: str) -> str | None:
 
 
 def try_acquire(conn, resource_key: str, holder: str, reason: str = "") -> bool:
-    existing = _holder(conn, resource_key)
-    if existing and existing != holder:
-        return False
-    if existing:
+    """争用键原子占用：写事务内先查后插，败者不得落正式占用。"""
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        existing = _holder(conn, resource_key)
+        if existing and existing != holder:
+            conn.rollback()
+            return False
+        if existing:
+            conn.commit()
+            return True
+        code = f"LK-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+        conn.execute(
+            "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (code, resource_key, holder, "acquire", reason, time.time()),
+        )
+        conn.commit()
         return True
-    code = f"LK-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def record_denied(conn, resource_key: str, holder: str, reason: str) -> None:
+    """争用败方留痕：只记 den_denied，不动正式占用；争用键可稽。"""
+    code = f"LKD-{int(time.time() * 1000) % 10_000_000:07d}-{os.urandom(2).hex()}"
     conn.execute(
         "INSERT INTO lock_events(code,resource_key,holder,action,reason,created_at) "
         "VALUES(?,?,?,?,?,?)",
-        (code, resource_key, holder, "acquire", reason, time.time()),
+        (code, resource_key, holder, "denied", reason, time.time()),
     )
-    return True
+    conn.commit()
 
 
 def release(conn, resource_key: str, holder: str | None = None) -> None:

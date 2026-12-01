@@ -19,10 +19,15 @@ window.OAMoisture = {
     },
     rowClass(row) {
       const s = row.status;
-      if (s === "sealed" || s === "locked" || s === "posted" || s === "released") return "row-ok";
+      if (s === "locked") return row.locked_by_named ? "row-ok" : "row-bad";
+      if (s === "sealed" || s === "posted" || s === "released") return "row-ok";
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
       if (s === "rejected" || s === "voided") return "row-bad";
       return "";
+    },
+    lockLabel(row) {
+      if (row.status !== "locked") return "—";
+      return row.locked_by_named ? row.locked_by : "缺锁定人";
     }
   },
   template: `
@@ -35,10 +40,10 @@ window.OAMoisture = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>lot_code</th><th>cut_pct</th><th>status</th><th>locked_at</th></tr></thead>
+        <thead><tr><th>code</th><th>lot_code</th><th>cut_pct</th><th>status</th><th>locked_by</th><th>locked_at</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.cut_pct }}</td><td>{{ row.status }}</td><td>{{ row.locked_at }}</td>
+            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.cut_pct }}</td><td>{{ row.status }}</td><td>{{ lockLabel(row) }}</td><td>{{ row.locked_at }}</td>
           </tr>
         </tbody>
       </table>

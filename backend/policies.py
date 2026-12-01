@@ -32,14 +32,34 @@ def count_official_certs(conn: sqlite3.Connection) -> int:
     ).fetchone()["c"]
 
 
-def require_moisture_locked(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row:
+def named_moisture_lock(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row | None:
+    """返回矿批上最新的「有名」正式扣湿锁；无名锁视同未锁。"""
     row = conn.execute(
-        "SELECT * FROM moisture_cuts WHERE lot_id=? AND status='locked' ORDER BY id DESC LIMIT 1",
+        "SELECT * FROM moisture_cuts WHERE lot_id=? AND status='locked' "
+        "AND TRIM(COALESCE(locked_by,''))<>'' ORDER BY id DESC LIMIT 1",
         (lot_id,),
     ).fetchone()
+    return row
+
+
+def require_moisture_locked(conn: sqlite3.Connection, lot_id: int) -> sqlite3.Row:
+    row = named_moisture_lock(conn, lot_id)
     if not row:
-        raise HTTPException(409, "须先锁定扣湿系数方可回写交割吨位")
-    # BUGFIX-08 埋雷：不校验 locked_by，无名锁仍过门卫
+        raise HTTPException(409, "须先由具名负责人锁定扣湿系数方可回写交割吨位")
+    return row
+
+
+def require_moisture_cut_locked(conn: sqlite3.Connection, cut_id: int, lot_id: int) -> sqlite3.Row:
+    """交割指定的扣湿单必须已锁定且标明锁定人（禁无名锁过门卫）。"""
+    row = conn.execute(
+        "SELECT * FROM moisture_cuts WHERE id=? AND lot_id=?", (cut_id, lot_id)
+    ).fetchone()
+    if not row:
+        raise HTTPException(409, "扣湿单与矿批不匹配")
+    if row["status"] != "locked":
+        raise HTTPException(409, "扣湿单未锁定，不可回写交割吨位")
+    if not (row["locked_by"] or "").strip():
+        raise HTTPException(409, "扣湿锁缺锁定人，不可回写交割吨位")
     return row
 
 

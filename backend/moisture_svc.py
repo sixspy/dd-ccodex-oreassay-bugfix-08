@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
+from locks import record_denied, try_acquire
 
 router = APIRouter(prefix="/api/moisture", tags=["moisture"])
 
@@ -17,6 +18,14 @@ class MoistureBody(BaseModel):
     lot_id: int
     cut_pct: float
     note: str = ""
+
+
+def moisture_lock_key(lot_id: int) -> str:
+    return f"moisture-lock:lot:{lot_id}"
+
+
+def _named(locked_by) -> bool:
+    return bool((locked_by or "").strip())
 
 
 @router.get("")
@@ -31,7 +40,12 @@ def list_moisture(user=Depends(current_user), lot_id: int | None = Query(None)):
             q += " AND m.lot_id=?"
             args.append(lot_id)
         q += " ORDER BY m.id DESC"
-        return rows_to_list(conn.execute(q, args).fetchall())
+        rows = rows_to_list(conn.execute(q, args).fetchall())
+    for r in rows:
+        # locked 但缺锁定人 = 无名锁，页面不得当齐套。
+        r["locked_by_named"] = r["status"] == "locked" and _named(r.get("locked_by"))
+        r["nameless_lock"] = r["status"] == "locked" and not _named(r.get("locked_by"))
+    return rows
 
 
 @router.post("")
@@ -54,20 +68,37 @@ def create_moisture_draft(body: MoistureBody, user=Depends(require_roles("assaye
 
 @router.post("/{cut_id}/lock")
 def lock_moisture(cut_id: int, user=Depends(require_roles("assayer", "admin"))):
-    """draft→locked。"""
+    """draft→locked：同一笔写里落 locked_by 与 locked_at，禁无名锁。"""
+    holder = (user.get("username") or "").strip()
+    if not holder:
+        raise HTTPException(409, "缺锁定人：扣湿锁拒绝写入")
+
     with connect() as conn:
         row = conn.execute("SELECT * FROM moisture_cuts WHERE id=?", (cut_id,)).fetchone()
         if not row:
             raise HTTPException(404, "扣湿单不存在")
         if row["status"] != "draft":
             raise HTTPException(409, "仅草稿可锁定")
+
+        key = moisture_lock_key(row["lot_id"])
+        if not try_acquire(conn, key, holder, "扣湿锁定"):
+            # 争用败方：只留痕，不写正式锁。
+            record_denied(conn, key, holder, "扣湿锁争用失败")
+            raise HTTPException(409, f"扣湿锁被占用：{key}")
+
         now = time.time()
-        # BUGFIX-08 埋雷：lock 不写 locked_by
-        conn.execute(
-            "UPDATE moisture_cuts SET status='locked', locked_at=?, locked_by=? WHERE id=?",
-            (now, None, cut_id),
+        cur = conn.execute(
+            "UPDATE moisture_cuts SET status='locked', locked_at=?, locked_by=? "
+            "WHERE id=? AND status='draft'",
+            (now, holder, cut_id),
         )
-        record_change(conn, "moisture_cuts", cut_id, "status", "draft", "locked", user["username"])
-        audit(conn, user["username"], "moisture.lock", row["code"], "扣湿锁定")
+        if cur.rowcount != 1:
+            # 同窗内被他人抢先升正：整笔回滚，正式锁零增。
+            conn.rollback()
+            raise HTTPException(409, "扣湿单已被抢占锁定")
+
+        record_change(conn, "moisture_cuts", cut_id, "status", "draft", "locked", holder)
+        record_change(conn, "moisture_cuts", cut_id, "locked_by", "", holder, holder)
+        audit(conn, holder, "moisture.lock", row["code"], f"扣湿锁定·锁人 {holder}")
         conn.commit()
         return row_to_dict(conn.execute("SELECT * FROM moisture_cuts WHERE id=?", (cut_id,)).fetchone())

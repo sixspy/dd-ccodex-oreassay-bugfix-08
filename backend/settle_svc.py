@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from auth import current_user, require_roles
 from db import audit, connect, row_to_dict, rows_to_list, record_change
-from policies import require_moisture_locked, require_official_grade
+from policies import require_moisture_cut_locked, require_official_grade
 
 router = APIRouter(prefix="/api/settle", tags=["settle"])
 
@@ -26,8 +26,10 @@ def list_settle(user=Depends(current_user)):
     with connect() as conn:
         return rows_to_list(
             conn.execute(
-                "SELECT st.*, l.code lot_code FROM settle_tonnes st "
-                "JOIN ore_lots l ON l.id=st.lot_id ORDER BY st.id DESC"
+                "SELECT st.*, l.code lot_code, mc.status moisture_status, "
+                "mc.locked_by moisture_locked_by FROM settle_tonnes st "
+                "JOIN ore_lots l ON l.id=st.lot_id "
+                "LEFT JOIN moisture_cuts mc ON mc.id=st.moisture_cut_id ORDER BY st.id DESC"
             ).fetchall()
         )
 
@@ -39,11 +41,7 @@ def post_settle_tonnes(body: SettleBody, user=Depends(require_roles("assayer", "
         lot = conn.execute("SELECT * FROM ore_lots WHERE id=?", (body.lot_id,)).fetchone()
         if not lot:
             raise HTTPException(404, "矿批不存在")
-        mc = conn.execute(
-            "SELECT * FROM moisture_cuts WHERE id=? AND lot_id=?", (body.moisture_cut_id, body.lot_id)
-        ).fetchone()
-        if not mc or mc["status"] != "locked":
-            require_moisture_locked(conn, body.lot_id)
+        mc = require_moisture_cut_locked(conn, body.moisture_cut_id, body.lot_id)
         cert = conn.execute("SELECT * FROM grade_certs WHERE id=?", (body.grade_cert_id,)).fetchone()
         if not cert or cert["cert_kind"] != "official" or cert["status"] != "active":
             require_official_grade(conn, body.lot_id)

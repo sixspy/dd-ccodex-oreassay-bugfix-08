@@ -13,6 +13,9 @@ window.OADashboard = {
   <div class="view-dashboard">
     <h2 class="section-title">化验交割总览</h2>
     <div class="msg err" v-if="err">{{ err }}</div>
+    <div class="msg err" v-if="d && d.moisture_locked_nameless">
+      存在 {{ d.moisture_locked_nameless }} 笔无名扣湿锁，未计入「扣湿锁定」齐套口径，请先补齐锁定人。
+    </div>
     <div class="grid-cards" v-if="d">
       <div class="stat" v-for="(v,k) in statMap" :key="k"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
     </div>
@@ -40,6 +43,7 @@ window.OADashboard = {
         "待封样": d.samples_draft,
         "正式证": d.official_grade_certs,
         "扣湿锁定": d.moisture_locked,
+        "无名锁待补": d.moisture_locked_nameless,
         "交割回写": d.settle_posted,
         "发运放行": d.ship_released,
         "在检批次": d.assay_running,

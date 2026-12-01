@@ -23,6 +23,10 @@ window.OASettle = {
       if (s === "draft" || s === "open" || s === "running") return "row-warn";
       if (s === "rejected" || s === "voided") return "row-bad";
       return "";
+    },
+    lockLabel(row) {
+      if ((row.moisture_status || "") !== "locked") return "未锁";
+      return (row.moisture_locked_by || "").trim() ? row.moisture_locked_by : "缺锁定人";
     }
   },
   template: `
@@ -35,10 +39,10 @@ window.OASettle = {
     <p class="hint" v-if="loading">加载中…</p>
     <div class="table-wrap" v-else>
       <table class="data-table">
-        <thead><tr><th>code</th><th>lot_code</th><th>dry_tonnes</th><th>payable_cu_t</th><th>status</th></tr></thead>
+        <thead><tr><th>code</th><th>lot_code</th><th>dry_tonnes</th><th>payable_cu_t</th><th>status</th><th>扣湿锁人</th></tr></thead>
         <tbody>
           <tr v-for="row in filtered" :key="row.id" :class="rowClass(row)">
-            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.dry_tonnes }}</td><td>{{ row.payable_cu_t }}</td><td>{{ row.status }}</td>
+            <td>{{ row.code }}</td><td>{{ row.lot_code }}</td><td>{{ row.dry_tonnes }}</td><td>{{ row.payable_cu_t }}</td><td>{{ row.status }}</td><td>{{ lockLabel(row) }}</td>
           </tr>
         </tbody>
       </table>

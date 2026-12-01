@@ -28,12 +28,25 @@ class GradeBody(BaseModel):
 @router.get("")
 def list_grades(user=Depends(current_user)):
     with connect() as conn:
-        return rows_to_list(
+        rows = rows_to_list(
             conn.execute(
-                "SELECT g.*, s.code sample_code FROM grade_certs g "
+                "SELECT g.*, s.code sample_code, s.lot_id lot_id, "
+                "(SELECT locked_by FROM moisture_cuts m WHERE m.lot_id=s.lot_id AND m.status='locked' "
+                " AND TRIM(COALESCE(m.locked_by,''))<>'' ORDER BY m.id DESC LIMIT 1) moisture_locked_by, "
+                "(SELECT COUNT(*) FROM moisture_cuts m WHERE m.lot_id=s.lot_id AND m.status='locked' "
+                " AND TRIM(COALESCE(m.locked_by,''))='') moisture_nameless "
+                "FROM grade_certs g "
                 "JOIN sample_seals s ON s.id=g.sample_id ORDER BY g.id DESC"
             ).fetchall()
         )
+    for r in rows:
+        if (r.get("moisture_locked_by") or "").strip():
+            r["moisture_lock_label"] = "扣湿齐套"
+        elif r.get("moisture_nameless"):
+            r["moisture_lock_label"] = "无名锁待补"
+        else:
+            r["moisture_lock_label"] = "扣湿未锁"
+    return rows
 
 
 @router.get("/{cert_id}")
